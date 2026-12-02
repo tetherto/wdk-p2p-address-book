@@ -86,7 +86,7 @@ Adding and removing devices is signed with the seed. Once one device runs this v
 
 A removal made with an older version does not stop that device from adding itself back. After updating, and after removing a device, check `listWriters()` and call `removeWriter()` for any key you don't recognize. If your own device became read-only, call `create()` first.
 
-Until a book switches to signed writer changes, which happens the first time an updated device holding the seed opens it or changes a writer, any current writer can still add a key with the older, unsigned entries.
+Until a book switches to signed writer changes, any current writer can still add or remove a writer with the older, unsigned entries. The book switches the first time an updated device that is already a writer opens it, or a device holding the seed adds or removes a writer.
 
 ## Example: running a blind peer
 

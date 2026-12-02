@@ -664,7 +664,8 @@ class AddressBook extends ReadyResource {
    * @param {Uint8Array | string | Writer} data - the writer key (raw or hex), or the key with a
    *   display name
    * @returns {Promise<void>} Resolves once the signed change is appended to this device's log. If
-   *   the key is removed concurrently, the removal wins; check `getWriter()` after the book updates.
+   *   a device that saw the key as a writer removes it concurrently, the removal wins; check
+   *   `getWriter()` after the book updates.
    * @throws {Error} If the address book was not constructed from a seed.
    * @throws {Error} If the key is not 32 bytes long.
    */

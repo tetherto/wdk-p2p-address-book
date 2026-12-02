@@ -827,9 +827,8 @@ test('concurrent writer changes from two devices all hold after they sync', asyn
 })
 
 test('a writer re-added concurrently with its removal stays removed', async function (t) {
-  const a = await openDevice(t)
+  const [a, b] = await openDevicesInKeyOrder(t)
   await a.book.create()
-  const b = await openDevice(t)
   const disconnect = replicate(t, a.book, b.book)
   await b.book.create()
   const writerKey = b4a.alloc(32, 0x66)
@@ -847,9 +846,8 @@ test('a writer re-added concurrently with its removal stays removed', async func
 })
 
 test('a removal signed before the writer was enrolled again is ignored', async function (t) {
-  const a = await openDevice(t)
+  const [a, b] = await openDevicesInKeyOrder(t)
   await a.book.create()
-  const b = await openDevice(t)
   const disconnect = replicate(t, a.book, b.book)
   await b.book.create()
   const writerKey = b4a.alloc(32, 0x67)
