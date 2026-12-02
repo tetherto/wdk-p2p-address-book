@@ -826,6 +826,47 @@ test('concurrent writer changes from two devices all hold after they sync', asyn
   t.alike(await b.book.listWriters().toArray(), expectedWriters)
 })
 
+test('a writer re-added concurrently with its removal stays removed', async function (t) {
+  const a = await openDevice(t)
+  await a.book.create()
+  const b = await openDevice(t)
+  const disconnect = replicate(t, a.book, b.book)
+  await b.book.create()
+  const writerKey = b4a.alloc(32, 0x66)
+  await a.book.addWriter({ key: writerKey, name: 'phone' })
+  await waitUntil(async () => !!(await b.book.getWriter(writerKey)), [a.book, b.book])
+  disconnect()
+
+  await a.book.removeWriter(writerKey)
+  await b.book.addWriter({ key: writerKey, name: 'phone again' })
+  replicate(t, a.book, b.book)
+  await waitForSync(a.book, b.book)
+
+  t.is(await a.book.getWriter(writerKey), null)
+  t.is(await b.book.getWriter(writerKey), null)
+})
+
+test('a removal signed before the writer was enrolled again is ignored', async function (t) {
+  const a = await openDevice(t)
+  await a.book.create()
+  const b = await openDevice(t)
+  const disconnect = replicate(t, a.book, b.book)
+  await b.book.create()
+  const writerKey = b4a.alloc(32, 0x67)
+  await a.book.addWriter({ key: writerKey, name: 'phone' })
+  await waitUntil(async () => !!(await b.book.getWriter(writerKey)), [a.book, b.book])
+  disconnect()
+
+  await a.book.removeWriter(writerKey)
+  await a.book.addWriter({ key: writerKey, name: 'phone again' })
+  await b.book.removeWriter(writerKey)
+  replicate(t, a.book, b.book)
+  await waitForSync(a.book, b.book)
+
+  t.alike(await a.book.getWriter(writerKey), { key: writerKey, name: 'phone again', proof: null })
+  t.alike(await b.book.getWriter(writerKey), { key: writerKey, name: 'phone again', proof: null })
+})
+
 test('a removal on a legacy book stops the removed device from replaying its legacy proof', async function (t) {
   const bootstrap = deriveBootstrapKeyPair(TEST_SEED)
   const legacyAdd = (key) => encode('@wdk-addressbook/add-writer', { key, name: null, proof: sign(key, bootstrap.secretKey) })

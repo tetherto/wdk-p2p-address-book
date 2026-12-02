@@ -14,7 +14,7 @@ npm install @tetherto/wdk-p2p-address-book
 
 ## Example: from a seed to an address book
 
-`AddressBook.fromSeed` derives the book's keys (HKDF) from a wallet seed and `namespace`, then opens any state already stored in the supplied `Corestore`. It deliberately does not guess whether an unenrolled device should create a new book or join an existing one: a new or restoring device starts read-only and must choose an enrollment path explicitly.
+`AddressBook.fromSeed` derives the book's keys (HKDF) from a wallet seed and `namespace`, then opens any state already stored in the supplied `Corestore`. It deliberately does not guess whether an unenrolled device should create a new book or join an existing one: a new or restoring device starts read-only and must choose an enrollment path explicitly. Always open a book with `fromSeed()`: a book constructed without the seed cannot verify writer changes, so it does not follow them.
 
 ```js
 import Corestore from 'corestore'
@@ -85,6 +85,8 @@ So what you distribute to wallets is a fixed set of blind-peer public keys (like
 Adding and removing devices is signed with the seed. Once one device runs this version, a device still on an older version can no longer use the shared address book. It closes the address book with an error, so reads and writes throw. Updating it fixes this, and the data it already synced is kept. Update every device that shares the book.
 
 A removal made with an older version does not stop that device from adding itself back. After updating, and after removing a device, check `listWriters()` and call `removeWriter()` for any key you don't recognize. If your own device became read-only, call `create()` first.
+
+Until a book switches to signed writer changes, which happens the first time an updated device holding the seed opens it or changes a writer, any current writer can still add a key with the older, unsigned entries.
 
 ## Example: running a blind peer
 
