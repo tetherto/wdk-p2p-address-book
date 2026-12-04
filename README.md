@@ -14,7 +14,7 @@ npm install @tetherto/wdk-p2p-address-book
 
 ## Example: from a seed to an address book
 
-`AddressBook.fromSeed` derives the book's keys (HKDF) from a wallet seed and `namespace`, then opens any state already stored in the supplied `Corestore`. It deliberately does not guess whether an unenrolled device should create a new book or join an existing one: a new or restoring device starts read-only and must choose an enrollment path explicitly.
+`AddressBook.fromSeed` derives the book's keys (HKDF) from a wallet seed and `namespace`, then opens any state already stored in the supplied `Corestore`. It deliberately does not guess whether an unenrolled device should create a new book or join an existing one: a new or restoring device starts read-only and must choose an enrollment path explicitly. Always open a book with `fromSeed()`: a book constructed without the seed cannot verify writer changes, so it does not follow them.
 
 ```js
 import Corestore from 'corestore'
@@ -77,6 +77,16 @@ Discovery is key-based, not a per-user registry:
 - A restoring device connects to the **same static** `mirrorKey` and pulls the user's data using the derived autobase key.
 
 So what you distribute to wallets is a fixed set of blind-peer public keys (like DHT bootstrap nodes), not anything per user. The per-user value — the autobase key — is derived from the seed and never needs distributing.
+
+### Removing a device and older versions
+
+`removeWriter(key)` stops that device from writing to the address book, not from reading it: the encryption key stays on the device. Anyone who holds the seed can always enroll a device again, so if the seed may be exposed, move to a new wallet.
+
+Adding and removing devices is signed with the seed. Once one device runs this version, a device still on an older version can no longer use the shared address book. It closes the address book with an error, so reads and writes throw. Updating it fixes this, and the data it already synced is kept. Update every device that shares the book.
+
+A removal made with an older version does not stop that device from adding itself back. After updating, and after removing a device, check `listWriters()` and call `removeWriter()` for any key you don't recognize. If your own device became read-only, call `create()` first.
+
+Until a book switches to signed writer changes, any current writer can still add or remove a writer with the older, unsigned entries. The book switches the first time an updated device that is already a writer opens it, or a device holding the seed adds or removes a writer.
 
 ## Example: running a blind peer
 
