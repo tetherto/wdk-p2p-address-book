@@ -65,6 +65,24 @@ The `namespace` is required and scopes everything: it is mixed into key derivati
 
 > Note: on a read-only device, `addMirror()` is join-only: it waits up to `opts.timeout` (default 20s) for an existing genesis and throws if none can be synced. It never silently creates a new book. Call `create()` first only when you know this user has no existing book; once the book is writable, `addMirror()` registers the mirror normally.
 
+## Inside a WDK worklet
+
+`AddressBook.createWorkletModule` is the factory for a module bundled with [`@tetherto/wdk-worklet-bundler`](https://github.com/tetherto/wdk-worklet-bundler). The worklet hands the module a key derived from the wallet seed for the salt the app declares, never the seed itself. Declare exactly this salt:
+
+```js
+// wdk.config.js
+modules: {
+  addressBook: {
+    package: '@tetherto/wdk-p2p-address-book',
+    factory: 'createWorkletModule',
+    events: ['update'],
+    keySalt: 'wdk-addressbook-v1'
+  }
+}
+```
+
+With this salt the module opens the same book as `fromSeed` does for that seed and `namespace`. Another salt opens another, empty book.
+
 ## How sync works
 
 There is **one address book (Autobase) per user**, identified by a key derived from that user's seed (`deriveAutobaseKey`). A **blind peer** is shared infrastructure: a single always-on node (or a small static fleet) that mirrors _many_ users' address books and stores only opaque encrypted blocks — it can't read any of them.

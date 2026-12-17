@@ -3,6 +3,7 @@ import AddressBook, { ADDRESS_TYPES } from './index.js'
 import Corestore from 'corestore'
 import tmp from 'test-tmp'
 import b4a from 'b4a'
+import fs from 'fs'
 
 import { encode } from './spec/hyperdispatch/index.js'
 import { deriveSeedKeyPair } from '@tetherto/wdk-utils'
@@ -687,6 +688,57 @@ test('removeMirror removes the key from the in-memory peering set, not just the 
   )
 
   await book.close()
+})
+
+// What a worklet hands the module for the key salt 'wdk-addressbook-v1':
+// HMAC-SHA256 with the salt as the key and TEST_SEED as the message.
+const TEST_MODULE_KEY = b4a.from('0ce264ab6f87613974139fc2d7ea0406c56ec14327e10e8736699b3842a67407', 'hex')
+
+test('worklet module opens the same book from the module key as from the seed', async function (t) {
+  const EXPECTED_STORAGE_SCOPE = '646b65c851d26fda2708b38a64797778'
+  const EXPECTED_AUTOBASE_KEY = 'e42598fd2995b35989ede280fb84ff838782000ab939dce01a87eaefcc9eae58'
+  const EXPECTED_ENCRYPTION_KEY = '2a56a1b4b5b8a0513b3c78eb13ce442d113a9df3f13c32a2c4192a5d92e124e4'
+  const seedPath = await tmp(t)
+  const keyPath = await tmp(t)
+  const config = { namespace: TEST_NAMESPACE, replicate: false }
+
+  const fromSeed = await AddressBook.createWorkletModule({ seed: TEST_SEED, config: { ...config, storagePath: seedPath } })
+  t.teardown(() => fromSeed.close())
+  const fromKey = await AddressBook.createWorkletModule({ key: TEST_MODULE_KEY, config: { ...config, storagePath: keyPath } })
+  t.teardown(() => fromKey.close())
+
+  t.alike(fs.readdirSync(seedPath), [EXPECTED_STORAGE_SCOPE], 'storage subdir from the seed')
+  t.alike(fs.readdirSync(keyPath), [EXPECTED_STORAGE_SCOPE], 'storage subdir from the module key')
+  t.is(b4a.toString(fromSeed.key, 'hex'), EXPECTED_AUTOBASE_KEY, 'autobase key from the seed')
+  t.is(b4a.toString(fromKey.key, 'hex'), EXPECTED_AUTOBASE_KEY, 'autobase key from the module key')
+  t.is(b4a.toString(fromSeed.encryptionKey, 'hex'), EXPECTED_ENCRYPTION_KEY, 'encryption key from the seed')
+  t.is(b4a.toString(fromKey.encryptionKey, 'hex'), EXPECTED_ENCRYPTION_KEY, 'encryption key from the module key')
+})
+
+test('worklet module reopens, from the module key, a book created from the seed', async function (t) {
+  const config = { namespace: TEST_NAMESPACE, replicate: false, storagePath: await tmp(t) }
+  const created = await AddressBook.createWorkletModule({ seed: TEST_SEED, config })
+  await created.create()
+  const alice = await created.addContact({ name: 'Alice' })
+  await created.close()
+
+  const reopened = await AddressBook.createWorkletModule({ key: TEST_MODULE_KEY, config })
+  t.teardown(() => reopened.close())
+  const contacts = await reopened.listContacts()
+  const bob = await reopened.addContact({ name: 'Bob' })
+
+  t.alike(contacts.map((contact) => ({ id: contact.id, name: contact.name })), [{ id: alice.id, name: 'Alice' }], 'the contact written before is read')
+  t.is(reopened.writable, true, 'the device is still a writer')
+  t.is(bob.name, 'Bob', 'a new contact can be written')
+})
+
+test('worklet module is refused without a module key and without a seed', async function (t) {
+  const config = { namespace: TEST_NAMESPACE, replicate: false, storagePath: await tmp(t) }
+
+  await t.exception(
+    AddressBook.createWorkletModule({ key: null, config }),
+    /key is required: declare keySalt 'wdk-addressbook-v1' for this module in the worklet config/
+  )
 })
 
 let seedCounter = 0
