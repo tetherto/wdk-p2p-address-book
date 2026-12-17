@@ -116,7 +116,8 @@ export default class AddressBook {
     opts?: { version?: number }
   ): Uint8Array
 
-  static createWorkletModule(ctx: { seed: Uint8Array; config: FromSeedOptions & { storagePath: string } }): Promise<AddressBook>
+  /** `key` is what a worklet hands the module for the keySalt 'wdk-addressbook-v1'. `seed` is temporary, for worklets that still pass it. */
+  static createWorkletModule(ctx: { key?: Uint8Array | null; seed?: Uint8Array; config: FromSeedOptions & { storagePath: string } }): Promise<AddressBook>
 
   static selectMirrors(autobaseKey: Uint8Array | string, pool: Array<string | Uint8Array>, n?: number): Array<string | Uint8Array>
 
