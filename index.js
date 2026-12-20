@@ -9,7 +9,7 @@ import BlindPeering from 'blind-peering'
 import Corestore from 'corestore'
 import enc from 'hypercore-id-encoding'
 import crypto from 'hypercore-crypto'
-import { expand } from '@noble/hashes/hkdf.js'
+import { extract, expand } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8ToBytes } from '@noble/hashes/utils.js'
 
@@ -318,6 +318,8 @@ class AddressBook extends ReadyResource {
    * `key` is what a worklet hands this module for the keySalt 'wdk-addressbook-v1'.
    * It opens the same book as the seed does. `seed` is kept for the worklets that
    * still pass it, and goes away once they are no longer supported.
+   *
+   * @throws {Error} If neither `key` nor `seed` is passed, or `config.namespace` is missing.
    */
   static async createWorkletModule ({ key, seed, config }) {
     if (!key && !seed) {
@@ -325,21 +327,21 @@ class AddressBook extends ReadyResource {
     }
 
     const { storagePath, ...opts } = config || {}
-    // Per-user isolation: a one-way subdir keyed on the key material.
-    const scopeInfo = (opts.namespace ?? 'default') + ':storage-scope'
-    const scopeKey = key
-      ? expandModuleKey(key, scopeInfo)
-      : deriveSeedKey(seed, { salt: ADDRESS_BOOK_SEED_SALT, info: scopeInfo })
-    const scope = b4a.toString(scopeKey, 'hex').slice(0, 32)
-    const store = new Corestore(path.join(storagePath, scope))
+    // A worklet that still passes the seed gets here the key the next one hands over.
+    const moduleKey = key ?? extract(sha256, seed, utf8ToBytes(ADDRESS_BOOK_SEED_SALT))
+    let store
     let book
     try {
-      book = key
-        ? await AddressBook._fromModuleKey(key, store, opts)
-        : await AddressBook.fromSeed(seed, store, opts)
+      // Per-user isolation: a one-way subdir keyed on the module key.
+      const scopeKey = expandModuleKey(moduleKey, (opts.namespace ?? 'default') + ':storage-scope')
+      const scope = b4a.toString(scopeKey, 'hex').slice(0, 32)
+      store = new Corestore(path.join(storagePath, scope))
+      book = await AddressBook._fromModuleKey(moduleKey, store, opts)
     } catch (err) {
-      await store.close().catch(() => {})
+      if (store) await store.close().catch(() => {})
       throw err
+    } finally {
+      if (moduleKey !== key) moduleKey.fill(0) // computed here, so zeroed here
     }
     const close = book.close.bind(book)
     book.close = async () => { await close(); await store.close() }
