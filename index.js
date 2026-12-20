@@ -8,7 +8,10 @@ import b4a from 'b4a'
 import BlindPeering from 'blind-peering'
 import Corestore from 'corestore'
 import enc from 'hypercore-id-encoding'
+import crypto from 'hypercore-crypto'
+import { extract, expand } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
+import { utf8ToBytes } from '@noble/hashes/utils.js'
 
 import { Router, encode } from './spec/hyperdispatch/index.js'
 import * as db from './spec/db/index.js'
@@ -52,6 +55,8 @@ const DEVICE_WRITER_NAME = 'addressbook-writer'
 const ADDRESS_BOOK_SEED_SALT = 'wdk-addressbook-v1'
 const ENCRYPTION_INFO = 'autobase-encryption'
 const BOOTSTRAP_WRITER_INFO = 'bootstrap-writer'
+// Length in bytes of every key the book derives.
+const DERIVED_KEY_LENGTH = 32
 
 class AddressBook extends ReadyResource {
   constructor (corestore, opts = {}) {
@@ -257,6 +262,26 @@ class AddressBook extends ReadyResource {
       salt: ADDRESS_BOOK_SEED_SALT,
       info: namespace + ':' + BOOTSTRAP_WRITER_INFO
     })
+
+    return AddressBook._fromKeys(corestore, opts, { encryptionKey, bootstrapKeyPair })
+  }
+
+  // The same book from the key a worklet hands to the module. That key is the
+  // extract step of the HKDF above, so only the expand step is left.
+  static async _fromModuleKey (moduleKey, corestore, opts) {
+    if (!opts.namespace) throw new Error('namespace is required')
+
+    const { namespace } = opts
+    const encryptionKey = expandModuleKey(moduleKey, namespace + ':' + ENCRYPTION_INFO)
+    const bootstrapSeed = expandModuleKey(moduleKey, namespace + ':' + BOOTSTRAP_WRITER_INFO)
+    const bootstrapKeyPair = crypto.keyPair(bootstrapSeed)
+    bootstrapSeed.fill(0) // the key pair keeps its own copy
+
+    return AddressBook._fromKeys(corestore, opts, { encryptionKey, bootstrapKeyPair })
+  }
+
+  static async _fromKeys (corestore, opts, { encryptionKey, bootstrapKeyPair }) {
+    const { namespace } = opts
     const key = AddressBook.deriveAutobaseKey(bootstrapKeyPair)
 
     const store = corestore.namespace(namespace)
@@ -286,23 +311,37 @@ class AddressBook extends ReadyResource {
   }
 
   /**
-   * Worklet-module factory for the bundler. Isolates each user under a seed-derived
-   * subdir of config.storagePath so two seeds never share a corestore on one device.
+   * Worklet-module factory for the bundler. Isolates each user under a subdir of
+   * config.storagePath derived from the user's key material, so two users never
+   * share a corestore on one device.
+   *
+   * `key` is what a worklet hands this module for the keySalt 'wdk-addressbook-v1'.
+   * It opens the same book as the seed does. `seed` is kept for the worklets that
+   * still pass it, and goes away once they are no longer supported.
+   *
+   * @throws {Error} If neither `key` nor `seed` is passed, or `config.namespace` is missing.
    */
-  static async createWorkletModule ({ seed, config }) {
+  static async createWorkletModule ({ key, seed, config }) {
+    if (!key && !seed) {
+      throw new Error(`key is required: declare keySalt '${ADDRESS_BOOK_SEED_SALT}' for this module in the worklet config`)
+    }
+
     const { storagePath, ...opts } = config || {}
-    // Per-user isolation: a one-way subdir keyed on the seed.
-    const scope = b4a.toString(
-      deriveSeedKey(seed, { salt: ADDRESS_BOOK_SEED_SALT, info: (opts.namespace ?? 'default') + ':storage-scope' }),
-      'hex'
-    ).slice(0, 32)
-    const store = new Corestore(path.join(storagePath, scope))
+    // A worklet that still passes the seed gets here the key the next one hands over.
+    const moduleKey = key ?? extract(sha256, seed, utf8ToBytes(ADDRESS_BOOK_SEED_SALT))
+    let store
     let book
     try {
-      book = await AddressBook.fromSeed(seed, store, opts)
+      // Per-user isolation: a one-way subdir keyed on the module key.
+      const scopeKey = expandModuleKey(moduleKey, (opts.namespace ?? 'default') + ':storage-scope')
+      const scope = b4a.toString(scopeKey, 'hex').slice(0, 32)
+      store = new Corestore(path.join(storagePath, scope))
+      book = await AddressBook._fromModuleKey(moduleKey, store, opts)
     } catch (err) {
-      await store.close().catch(() => {})
+      if (store) await store.close().catch(() => {})
       throw err
+    } finally {
+      if (moduleKey !== key) moduleKey.fill(0) // computed here, so zeroed here
     }
     const close = book.close.bind(book)
     book.close = async () => { await close(); await store.close() }
@@ -724,6 +763,11 @@ class AddressBook extends ReadyResource {
     if (this.swarm) await this.swarm.resume()
     if (this.peering) await this.peering.resume()
   }
+}
+
+// The expand step of HKDF-SHA256 (RFC 5869) over a module key.
+function expandModuleKey (moduleKey, info) {
+  return expand(sha256, moduleKey, utf8ToBytes(info), DERIVED_KEY_LENGTH)
 }
 
 export { AddressBook, ADDRESS_TYPES }
