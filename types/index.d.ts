@@ -116,8 +116,10 @@ export default class AddressBook {
     opts?: { version?: number }
   ): Uint8Array
 
-  /** `key` is what a worklet hands the module for the keySalt 'wdk-addressbook-v1'. `seed` is temporary, for worklets that still pass it. */
-  static createWorkletModule(ctx: { key?: Uint8Array | null; seed?: Uint8Array; config: FromSeedOptions & { storagePath: string } }): Promise<AddressBook>
+  /** Opens the book from `key`, the key a worklet hands the module for the keySalt 'wdk-addressbook-v1'. */
+  static createWorkletModule(ctx: { key: Uint8Array; config: FromSeedOptions & { storagePath: string } }): Promise<AddressBook>
+  /** @deprecated Pass `key` instead of the wallet seed. */
+  static createWorkletModule(ctx: { key?: null; seed: Uint8Array; config: FromSeedOptions & { storagePath: string } }): Promise<AddressBook>
 
   static selectMirrors(autobaseKey: Uint8Array | string, pool: Array<string | Uint8Array>, n?: number): Array<string | Uint8Array>
 
